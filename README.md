@@ -90,10 +90,14 @@ dependencies here only so the plugin typechecks locally.
 
 ```
 paseo-plugin.json     plugin manifest
-index.server.ts       server entry, registers the provider and usage source
+index.client.tsx      client entry, replaces an image read row with the picture
+index.server.ts       server entry, registers the provider, usage source, and image RPC
+client/image-read-row.tsx  draws the image an agent read
 server/provider.ts    the ACP provider registration and status probe
 server/acp-connector.ts  owns the ACP transport so provider updates are observable
 server/subagents.ts   projects `agent`/`task` calls into Paseo child sessions
+server/image-read.ts  re-reads one attached image for the client
 server/usage.ts       the Command Code usage source
+shared/image-read.ts  the image RPC contract and the attached-read test
 icon.svg              provider icon
 ```

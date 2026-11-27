@@ -4,7 +4,7 @@
 
 Paseo plugin that registers Command Code as an ACP provider, so Paseo can run Command Code agents with its own worktrees, permissions, timeline, and subagent view. See @README.md for installation and configuration, and @OVERVIEW.md for the user-facing behavior.
 
-The plugin runs inside Paseo's daemon. Paseo supplies `@getpaseo/plugin` and `zod` at runtime; they are dev dependencies here only for local typechecking.
+The plugin runs inside Paseo's daemon. Paseo supplies `@getpaseo/plugin` and `zod` at runtime; they are dev dependencies here only for local typechecking, along with `react` and `react-native`, which the client entry needs for types.
 
 ## Code Style Guidelines
 
@@ -18,7 +18,9 @@ The plugin runs inside Paseo's daemon. Paseo supplies `@getpaseo/plugin` and `zo
 
 ## Architecture Notes
 
-- `index.server.ts` registers both contributions: the provider and the usage source.
+- `index.server.ts` registers the provider, the usage source, and the image RPC.
+- `index.client.tsx` is the plugin's only client entry: it swaps a Read row that Command Code attached an image to for a plugin row that draws the picture.
+- `server/image-read.ts` re-reads one attached image for that row. Command Code's ACP layer forwards only the text blocks of a tool result, so the image itself never reaches Paseo and the row's path is the only way back to the bytes. The extension allowlist is what keeps the RPC from being a general file read for the client.
 - `server/provider.ts` wraps `runAcpProvider`, resolves the `cmd`/`cmdc` binary, normalizes ACP tool inputs and failed calls, and prepares the system-prompt channel.
 - `server/acp-connector.ts` owns the stdio transport so the plugin can observe `session/update` messages before the SDK consumes them; it also stages one prompt file per spawned child and advertises the slash commands the ACP server filters out.
 - `server/subagents.ts` projects Command Code's single `task` tool call into synthetic Paseo child sessions with their own timelines.
