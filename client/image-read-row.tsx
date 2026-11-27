@@ -49,6 +49,27 @@ export function ImageReadRow(props: PluginTimelineItemProps<ImageReadData>) {
     };
   }, [readImage, path]);
 
+  // The `onLoad` event carries `nativeEvent.source` on native but a bare DOM
+  // event on web, so the size is measured through `Image.getSize`, which
+  // reports natural dimensions on both.
+  const uri = loaded.status === "ready" ? loaded.uri : null;
+  useEffect(() => {
+    if (uri === null) return;
+    let active = true;
+    Image.getSize(
+      uri,
+      (width, height) => {
+        if (active && width > 0 && height > 0) setAspectRatio(width / height);
+      },
+      () => {
+        // The picture still draws at the fallback ratio.
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [uri]);
+
   return (
     <View style={{ gap: 6 }}>
       <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }} numberOfLines={1}>
@@ -71,10 +92,6 @@ export function ImageReadRow(props: PluginTimelineItemProps<ImageReadData>) {
             source={{ uri: loaded.uri }}
             accessibilityLabel={`Image read from ${path}`}
             resizeMode="contain"
-            onLoad={(event) => {
-              const { width, height } = event.nativeEvent.source;
-              if (width > 0 && height > 0) setAspectRatio(width / height);
-            }}
             style={{ width: "100%", aspectRatio }}
           />
         ) : loaded.status === "error" ? (
