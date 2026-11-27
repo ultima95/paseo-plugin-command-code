@@ -323,14 +323,23 @@ async function getJson<T>(
   schema: z.ZodType<T>,
   fetchApi: typeof fetch,
 ): Promise<{ status: number; body: T | null }> {
-  const response = await fetchApi(`${API_BASE}${path}`, {
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      Accept: "application/json",
-      "Content-Type": "application/json",
-    },
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
+  // React Native's ambient globals replace Node's `AbortSignal`, which drops
+  // the static `timeout()`, so the deadline is a controller here.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  let response: Response;
+  try {
+    response = await fetchApi(`${API_BASE}${path}`, {
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
 
   if (response.status === 401 || response.status === 403) {
     return { status: response.status, body: null };

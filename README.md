@@ -46,7 +46,9 @@ The provider id is `command-code`. Pick it in the model picker, or set it as a d
 - **Subagents**: each `agent`/`task` call becomes a Paseo subagent with its own timeline, live
   inner tool steps, and final result. The parent's "Agent" row becomes a subagent card, and the
   run shows up in Paseo's Subagents panel.
-- **Images**: image prompts are supported; audio is not.
+- **Images**: image prompts are supported; audio is not. When the agent reads an image
+  file, the timeline draws the picture instead of the "attached it below" line, because
+  Command Code's ACP layer keeps only the text of a tool result and drops the image.
 - **Usage**: Paseo's usage view shows the plan, 5-hour and weekly limits, credit balance,
   cloud minutes, and billing period, read from the same endpoints as the CLI's `/usage`
   overlay. See it with `paseo usage ls` or in the app's usage view.

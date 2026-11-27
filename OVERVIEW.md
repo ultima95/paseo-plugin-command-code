@@ -14,6 +14,8 @@ A Paseo session system prompt is honored. Command Code's ACP server has no field
 
 Subagents are first-class too: each Command Code `agent`/`task` delegation appears in Paseo's Subagents panel with its own timeline, so the inner tool steps stream live instead of collapsing into a single "Agent" tool call. Background subagents are collected when the parent reads their result with `agent_output`.
 
+When the agent reads an image file, Paseo draws the image in the timeline. Command Code puts the picture in the tool result, but its ACP layer forwards only the text blocks, so the plugin re-reads the file the call named and renders it. The path comes from the agent's own tool call, only the image extensions Command Code attaches are allowed, and files above 8 MiB are reported by name instead of loaded.
+
 Paseo's usage view also shows Command Code's plan and quota, so you do not need to open the Command Code website to check it. It reports the 5-hour and weekly limits, remaining monthly, purchased, and free credits, cloud minutes when available, the billing period, and request and token counts. The data comes from the same Command Code endpoints that back the CLI's `/usage` overlay; they are not a documented public API and may change.
 
 The plugin reads the API key from `COMMAND_CODE_API_KEY` or `~/.commandcode/auth.json` to query those usage endpoints, and it does not log or store the key. The provider status probe still only checks that a login exists. To point at a different binary or environment, set `command` or `env` under `agents.providers.command-code` in `~/.paseo/config.json`.
