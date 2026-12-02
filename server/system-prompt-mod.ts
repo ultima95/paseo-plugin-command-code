@@ -26,11 +26,56 @@ import { join } from "node:path";
 export default function (cmd) {
   cmd.addFlag("system-prompt-file", { type: "string", default: "", description: "File with the Paseo session system prompt" });
   cmd.addFlag("question-dir", { type: "string", default: "", description: "Folder for Paseo question requests and answers" });
+  cmd.addFlag("subagent-dir", { type: "string", default: "", description: "Folder for Paseo sub-agent models" });
+  cmd.addFlag("notice-dir", { type: "string", default: "", description: "Folder for Paseo notice records" });
   let cached;
   let sessionId = "";
+  let noticeSeq = 0;
   if (cmd.on) {
     cmd.on("run_start", (event) => {
       if (event && typeof event.sessionId === "string") sessionId = event.sessionId;
+    });
+    cmd.on("subagent_start", (event) => {
+      if (!event) return;
+      const dir = cmd.getFlag("subagent-dir");
+      const toolCallId = typeof event.toolCallId === "string" ? event.toolCallId : "";
+      if (!dir || !toolCallId) return;
+      const id = toolCallId.replace(/[^A-Za-z0-9_.-]/g, "_");
+      if (!id) return;
+      // The CLI omits "model" when the child runs the session's own model.
+      const model = typeof event.model === "string" && event.model ? event.model : (cmd.getModel ? cmd.getModel() : undefined);
+      if (typeof model !== "string" || !model) return;
+      try {
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, "subagent-" + id + ".json"), JSON.stringify({
+          toolCallId,
+          subagentType: typeof event.subagentType === "string" ? event.subagentType : undefined,
+          model,
+        }), "utf8");
+      } catch {}
+    });
+    // Command Code's ACP layer forwards a notice only when its level is
+    // "warning", as agent text. Every other level (info, error) is dropped before
+    // Paseo sees it — jev-nudge's "unfinished work found, continuing" is one.
+    // Write only the dropped levels down, so a warning is not shown twice.
+    cmd.on("notice", (event) => {
+      if (!event) return;
+      const dir = cmd.getFlag("notice-dir");
+      const message = typeof event.message === "string" ? event.message : "";
+      if (!dir || !message) return;
+      if (event.level === "warning") return;
+      const level = event.level === "error" ? "error" : "info";
+      noticeSeq += 1;
+      const id = String(noticeSeq) + "-" + String(Date.now());
+      try {
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, "notice-" + id + ".json"), JSON.stringify({
+          id: "notice-" + id,
+          sessionId,
+          level,
+          message,
+        }), "utf8");
+      } catch {}
     });
   }
   cmd.addCommand({
@@ -160,6 +205,8 @@ function reviewPrompt(target) {
 export interface PromptChannel {
   modPath: string;
   promptsDir: string;
+  subagentDir: string;
+  noticeDir: string;
 }
 
 const MOD_FILE_NAME = "system-prompt-mod.mjs";

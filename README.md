@@ -44,11 +44,16 @@ The provider id is `command-code`. Pick it in the model picker, or set it as a d
   composer alongside Command Code's skills and custom commands. Command Code's terminal-only
   commands stay in the TUI; Paseo's own controls cover models, modes, usage, and sessions.
 - **Subagents**: each `agent`/`task` call becomes a Paseo subagent with its own timeline, live
-  inner tool steps, and final result. The parent's "Agent" row becomes a subagent card, and the
-  run shows up in Paseo's Subagents panel.
+  inner tool steps, and final result. The parent's "Agent" row becomes an expandable card that
+  names the model the child ran and lists the tool calls it made — Paseo's own `sub_agent` card
+  is a launch marker with no body, so the plugin draws its own. The run also shows up in Paseo's
+  Subagents panel.
 - **Images**: image prompts are supported; audio is not. When the agent reads an image
   file, the timeline draws the picture instead of the "attached it below" line, because
   Command Code's ACP layer keeps only the text of a tool result and drops the image.
+- **Notices**: info notices reach the timeline even though Command Code's ACP layer forwards
+  only warnings. So a mod that speaks through `cmd.ui.notify` — such as `jev-nudge`'s
+  "unfinished work found, continuing" — shows as a notice row instead of disappearing.
 - **Usage**: Paseo's usage view shows the plan, 5-hour and weekly limits, credit balance,
   cloud minutes, and billing period, read from the same endpoints as the CLI's `/usage`
   overlay. See it with `paseo usage ls` or in the app's usage view.
@@ -90,14 +95,19 @@ dependencies here only so the plugin typechecks locally.
 
 ```
 paseo-plugin.json     plugin manifest
-index.client.tsx      client entry, replaces an image read row with the picture
+index.client.tsx      client entry, replaces image reads and subagent cards with plugin rows
 index.server.ts       server entry, registers the provider, usage source, and image RPC
 client/image-read-row.tsx  draws the image an agent read
+client/subagent-run-row.tsx  draws a delegated agent with its model and tool calls
 server/provider.ts    the ACP provider registration and status probe
 server/acp-connector.ts  owns the ACP transport so provider updates are observable
 server/subagents.ts   projects `agent`/`task` calls into Paseo child sessions
+server/subagent-models.ts  reads the model each child ran from the staged mod
+server/notices.ts     replays the info notices Command Code's ACP layer drops
 server/image-read.ts  re-reads one attached image for the client
 server/usage.ts       the Command Code usage source
+server/system-prompt-mod.ts  the staged mod: system prompt, questions, subagent models, notices
 shared/image-read.ts  the image RPC contract and the attached-read test
+shared/subagent-run.ts  the subagent row contract and the transformer's test
 icon.svg              provider icon
 ```

@@ -47,6 +47,12 @@ interface RootSession {
   agentOutputs: Map<string, string>;
 }
 
+/** Command Code reports a sub-agent's model out of band; the bridge reads it back. */
+interface ModelSource {
+  model(toolCallId: string): string | undefined;
+  onResolve(listener: (toolCallId: string) => void): () => void;
+}
+
 /**
  * Paseo renders a provider subagent from a child provider session: the host
  * turns `session.opened` with a `parentSessionId` into a Subagents entry and
@@ -62,7 +68,20 @@ export class SubagentBridge {
   private readonly roots = new Map<string, RootSession>();
   private readonly rootsBySession = new Map<string, RootSession>();
   private readonly listeners = new Set<(event: ProviderEvent) => void>();
+  private readonly cardStatus = new Map<string, "running" | "completed" | "failed" | "canceled">();
+  private models?: ModelSource;
+  private detachModels?: () => void;
   private disposed = false;
+
+  /**
+   * Command Code decides the child's model when the call starts, but reports it
+   * only on the `subagent_start` event the ACP translator drops. The source
+   * resolves it after the fact, so the card is re-published once it lands.
+   */
+  attachModels(source: ModelSource): void {
+    this.models = source;
+    this.detachModels = source.onResolve((toolCallId) => this.refreshCard(toolCallId));
+  }
 
   wrap(
     connection: ProviderConnection,
@@ -84,9 +103,11 @@ export class SubagentBridge {
       },
       close: async () => {
         this.disposed = true;
+        this.detachModels?.();
         this.listeners.clear();
         this.roots.clear();
         this.rootsBySession.clear();
+        this.cardStatus.clear();
         await connection.close();
       },
     };
@@ -328,6 +349,7 @@ export class SubagentBridge {
     child: ChildAgent,
     status: "running" | "completed" | "failed" | "canceled",
   ): void {
+    const model = this.models?.model(child.toolCallId);
     const detail: ProviderToolCallDetail = {
       type: "sub_agent",
       ...(child.subagentType ? { subAgentType: child.subagentType } : {}),
@@ -336,12 +358,18 @@ export class SubagentBridge {
       log: child.log,
       actions: child.actions.map((action) => ({ ...action })),
     };
+    this.cardStatus.set(child.toolCallId, status);
     const base = {
       type: "tool_call" as const,
       id: child.toolCallId,
       callId: child.toolCallId,
       name: "Agent",
       detail,
+      metadata: {
+        ...(model ? { model } : {}),
+        ...(child.subagentType ? { subAgentType: child.subagentType } : {}),
+        ...(child.background ? { background: true } : {}),
+      },
     };
     this.deliver({
       type: "timeline.item",
@@ -351,6 +379,18 @@ export class SubagentBridge {
           ? { ...base, status, error: { message: child.failure ?? "Subagent failed" } }
           : { ...base, status, error: null },
     });
+  }
+
+  /** Re-publish a card whose model landed after the call was already drawn. */
+  private refreshCard(toolCallId: string): void {
+    const status = this.cardStatus.get(toolCallId);
+    if (!status) return;
+    for (const root of this.roots.values()) {
+      const child = root.children.get(toolCallId);
+      if (!child) continue;
+      this.emitParentCard(child, status);
+      return;
+    }
   }
 }
 

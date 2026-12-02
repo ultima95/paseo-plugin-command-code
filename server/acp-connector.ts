@@ -7,11 +7,12 @@ import type { ProviderLaunch } from "@getpaseo/plugin/server/provider";
 import { extractSystemPrompt, type PromptChannel } from "./system-prompt-mod";
 
 /**
- * The per-child question folders live under one base directory; the bridge
- * watches only the folders it is told about, and the folder is removed with the
- * child that owns it.
+ * One base directory for the per-child out-of-band records the mod writes:
+ * sub-agent models and the info notices Command Code's ACP layer drops. The
+ * bridge watches only the folders it is told about, and each folder is removed
+ * with the child that owns it.
  */
-export interface QuestionChannel {
+export interface RecordChannel {
   dir: string;
   register(dir: string): void;
   unregister(dir: string): void;
@@ -29,7 +30,9 @@ export function createAcpConnector(
   fallback: readonly [string, ...string[]],
   observe: (message: AcpStreamMessage) => void,
   promptChannel?: PromptChannel,
-  questionChannel?: QuestionChannel,
+  questionChannel?: RecordChannel,
+  subagentChannel?: RecordChannel,
+  noticeChannel?: RecordChannel,
 ): AcpStream {
   // The channel names a directory, not a file: this function runs once per
   // spawned child, and one file shared across children would let a catalog or
@@ -49,6 +52,22 @@ export function createAcpConnector(
     questionChannel?.register(questionDir);
   }
 
+  // Sub-agent models and dropped info notices are reported per child process,
+  // so each one reads only the records its own mod wrote.
+  const subagentDir =
+    promptChannel && subagentChannel ? join(subagentChannel.dir, randomUUID()) : undefined;
+  if (subagentDir !== undefined) {
+    mkdirSync(subagentDir, { recursive: true });
+    subagentChannel?.register(subagentDir);
+  }
+
+  const noticeDir =
+    promptChannel && noticeChannel ? join(noticeChannel.dir, randomUUID()) : undefined;
+  if (noticeDir !== undefined) {
+    mkdirSync(noticeDir, { recursive: true });
+    noticeChannel?.register(noticeDir);
+  }
+
   // Command Code takes mods after the subcommand (`cmd acp --mod ...`), so they
   // are appended to whatever launch the daemon resolved.
   const baseArgs = launch?.args ?? fallback.slice(1);
@@ -63,6 +82,12 @@ export function createAcpConnector(
   }
   if (questionDir !== undefined) {
     modArgs.push("--mod-option", `question-dir=${questionDir}`);
+  }
+  if (subagentDir !== undefined) {
+    modArgs.push("--mod-option", `subagent-dir=${subagentDir}`);
+  }
+  if (noticeDir !== undefined) {
+    modArgs.push("--mod-option", `notice-dir=${noticeDir}`);
   }
   const args = modArgs.length > 0 ? [...baseArgs, ...modArgs] : baseArgs;
 
@@ -92,6 +117,30 @@ export function createAcpConnector(
     const own = questionDir;
     child.once("close", () => {
       questionChannel?.unregister(own);
+      try {
+        rmSync(own, { recursive: true, force: true });
+      } catch {
+        // Ignore: cleanup must never fail a finished session.
+      }
+    });
+  }
+
+  if (subagentDir !== undefined) {
+    const own = subagentDir;
+    child.once("close", () => {
+      subagentChannel?.unregister(own);
+      try {
+        rmSync(own, { recursive: true, force: true });
+      } catch {
+        // Ignore: cleanup must never fail a finished session.
+      }
+    });
+  }
+
+  if (noticeDir !== undefined) {
+    const own = noticeDir;
+    child.once("close", () => {
+      noticeChannel?.unregister(own);
       try {
         rmSync(own, { recursive: true, force: true });
       } catch {
