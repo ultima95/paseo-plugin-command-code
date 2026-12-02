@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -10,6 +10,7 @@ import {
   SYSTEM_PROMPT_MOD_SOURCE,
   ensureModFile,
   extractSystemPrompt,
+  type PromptChannel,
 } from "./system-prompt-mod";
 
 const scratch: string[] = [];
@@ -139,7 +140,7 @@ describe("ensureModFile", () => {
 describe("createAcpConnector prompt channel", () => {
   const describeUnix = process.platform === "win32" ? describe.skip : describe;
 
-  async function startConnector(promptChannel?: { modPath: string; promptsDir: string }) {
+  async function startConnector(promptChannel?: PromptChannel) {
     const dir = await makeDir();
     const script = join(dir, "child.mjs");
     await writeFile(
@@ -192,7 +193,9 @@ describe("createAcpConnector prompt channel", () => {
   async function promotedChannel(dir: string, modPath: string) {
     const promptsDir = join(dir, "prompts");
     await mkdir(promptsDir, { recursive: true });
-    return { modPath, promptsDir };
+    const subagentDir = join(dir, "subagents");
+    await mkdir(subagentDir, { recursive: true });
+    return { modPath, promptsDir, subagentDir, noticeDir: join(dir, "notices") };
   }
 
   describeUnix("forwards the prompt it extracts", () => {
@@ -278,6 +281,8 @@ interface FakeModCmd {
   addFlag(name: string, spec: unknown): void;
   getFlag(name: string): string | undefined;
   addCommand(command: FakeModCommand): void;
+  getModel?(): string;
+  on?(type: string, handler: (event: Record<string, unknown>) => void): () => void;
   hooks(hooks: {
     appendSystemPrompt(): string | undefined;
     beforeToolCall?(input: {
@@ -337,6 +342,103 @@ describe("the generated mod at runtime", () => {
   it("returns undefined when the flag names no file", async () => {
     const append = await runMod("");
     expect(append()).toBeUndefined();
+  });
+});
+
+describe("the generated mod recording notices", () => {
+  async function runModWithEvents(
+    flags: Map<string, string>,
+  ): Promise<{ emit: (type: string, event: Record<string, unknown>) => void }> {
+    const dir = await makeDir();
+    const file = await ensureModFile(dir);
+    const mod = (await import(pathToFileURL(file).href)) as {
+      default: (cmd: FakeModCmd) => void;
+    };
+    const handlers = new Map<string, (event: Record<string, unknown>) => void>();
+    mod.default({
+      addFlag: (name, _spec) => {
+        if (!flags.has(name)) flags.set(name, "");
+      },
+      getFlag: (name) => flags.get(name),
+      addCommand: () => undefined,
+      getModel: () => "session-model",
+      on: (type, handler) => {
+        handlers.set(type, handler);
+        return () => undefined;
+      },
+      hooks: () => undefined,
+    });
+    return {
+      emit: (type, event) => {
+        handlers.get(type)?.(event);
+      },
+    };
+  }
+
+  it("writes an info notice the ACP layer would drop", async () => {
+    const dir = await makeDir();
+    const noticeDir = join(dir, "notices");
+    const flags = new Map<string, string>([
+      ["notice-dir", noticeDir],
+      ["subagent-dir", ""],
+    ]);
+    const { emit } = await runModWithEvents(flags);
+
+    emit("run_start", { sessionId: "native-session" });
+    emit("notice", {
+      level: "info",
+      message: "jev nudge 1: unfinished work found (79%), continuing",
+    });
+
+    const files = (await readdir(noticeDir)).filter((name) => name.endsWith(".json"));
+    expect(files).toHaveLength(1);
+    const record = JSON.parse(await readFile(join(noticeDir, files[0]!), "utf8")) as {
+      id: string;
+      sessionId: string;
+      level: string;
+      message: string;
+    };
+    expect(record).toMatchObject({
+      sessionId: "native-session",
+      level: "info",
+      message: "jev nudge 1: unfinished work found (79%), continuing",
+    });
+    expect(record.id).toMatch(/^notice-/);
+  });
+
+  it("skips a warning (ACP already forwards it as agent text) and records error", async () => {
+    const dir = await makeDir();
+    const noticeDir = join(dir, "notices");
+    const flags = new Map<string, string>([["notice-dir", noticeDir]]);
+    const { emit } = await runModWithEvents(flags);
+    emit("run_start", { sessionId: "native-session" });
+
+    emit("notice", { level: "warning", message: "already shown" });
+    emit("notice", { level: "error", message: "an error" });
+    emit("notice", { message: "no level" });
+
+    const files = (await readdir(noticeDir)).sort();
+    expect(files).toHaveLength(2);
+    const records = await Promise.all(
+      files.map(async (name) => {
+        const record = JSON.parse(await readFile(join(noticeDir, name), "utf8")) as {
+          level: string;
+          message: string;
+        };
+        return record;
+      }),
+    );
+    expect(records.map((record) => record.level).sort()).toEqual(["error", "info"]);
+    expect(records.map((record) => record.message)).toContain("an error");
+    expect(records.map((record) => record.message)).not.toContain("already shown");
+  });
+
+  it("writes nothing when no notice folder is configured", async () => {
+    const dir = await makeDir();
+    const flags = new Map<string, string>([["notice-dir", ""]]);
+    const { emit } = await runModWithEvents(flags);
+    emit("notice", { level: "info", message: "drop me" });
+    expect(existsSync(join(dir, "notices"))).toBe(false);
   });
 });
 

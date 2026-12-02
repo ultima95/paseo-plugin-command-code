@@ -15,9 +15,11 @@ import type {
   ProviderRegistration,
   ProviderStatus,
 } from "@getpaseo/plugin/server/provider";
-import { createAcpConnector, type QuestionChannel } from "./acp-connector";
+import { createAcpConnector, type RecordChannel } from "./acp-connector";
+import { NoticeBridge } from "./notices";
 import { QuestionBridge } from "./questions";
 import { SubagentBridge } from "./subagents";
+import { SubagentModels } from "./subagent-models";
 import { ensureModFile, type PromptChannel } from "./system-prompt-mod";
 import { ToolCallProjector } from "./tool-calls";
 
@@ -113,9 +115,13 @@ const connectionState = new AsyncLocalStorage<{
   bridge: SubagentBridge;
   tools: ToolCallProjector;
   questions: QuestionBridge;
+  notices: NoticeBridge;
+  models: SubagentModels;
   launch?: ProviderLaunch;
   promptChannel?: PromptChannel;
-  questionChannel?: QuestionChannel;
+  questionChannel?: RecordChannel;
+  subagentChannel?: RecordChannel;
+  noticeChannel?: RecordChannel;
 }>();
 
 const connector: AcpConnector = () => {
@@ -133,6 +139,8 @@ const connector: AcpConnector = () => {
     },
     state.promptChannel,
     state.questionChannel,
+    state.subagentChannel,
+    state.noticeChannel,
   );
 };
 
@@ -156,7 +164,12 @@ function pluginDataDir(): string {
 }
 
 async function prepareChannels(): Promise<
-  { prompt: PromptChannel; questionsDir: string } | undefined
+  {
+    prompt: PromptChannel;
+    questionsDir: string;
+    subagentsDir: string;
+    noticesDir: string;
+  } | undefined
 > {
   try {
     const dir = pluginDataDir();
@@ -166,7 +179,16 @@ async function prepareChannels(): Promise<
     await mkdir(promptsDir, { recursive: true });
     const questionsDir = join(dir, "questions");
     await mkdir(questionsDir, { recursive: true });
-    return { prompt: { modPath, promptsDir }, questionsDir };
+    const subagentsDir = join(dir, "subagents");
+    await mkdir(subagentsDir, { recursive: true });
+    const noticesDir = join(dir, "notices");
+    await mkdir(noticesDir, { recursive: true });
+    return {
+      prompt: { modPath, promptsDir, subagentDir: subagentsDir, noticeDir: noticesDir },
+      questionsDir,
+      subagentsDir,
+      noticesDir,
+    };
   } catch (error) {
     // Losing the prompt is much better than losing the provider entirely.
     const message = error instanceof Error ? error.message : String(error);
@@ -192,11 +214,16 @@ export function createProvider(): ProviderRegistration {
       const bridge = new SubagentBridge();
       const tools = new ToolCallProjector();
       const questions = new QuestionBridge();
+      const notices = new NoticeBridge();
+      const models = new SubagentModels();
       const channels = await prepareChannels();
+      bridge.attachModels(models);
       const state = {
         bridge,
         tools,
         questions,
+        notices,
+        models,
         launch: request.launch,
         promptChannel: channels?.prompt,
         questionChannel: channels
@@ -206,10 +233,29 @@ export function createProvider(): ProviderRegistration {
               unregister: (dir: string) => questions.unregister(dir),
             }
           : undefined,
+        subagentChannel: channels
+          ? {
+              dir: channels.subagentsDir,
+              register: (dir: string) => models.register(dir),
+              unregister: (dir: string) => models.unregister(dir),
+            }
+          : undefined,
+        noticeChannel: channels
+          ? {
+              dir: channels.noticesDir,
+              register: (dir: string) => notices.register(dir),
+              unregister: (dir: string) => notices.unregister(dir),
+            }
+          : undefined,
       };
+      models.start();
+      notices.start();
       const run = <T>(operation: () => Promise<T>) => connectionState.run(state, operation);
       const connection = await run(() => acp.connect(request));
-      return questions.wrap(tools.wrap(bridge.wrap(connection, run), run), run);
+      return notices.wrap(
+        questions.wrap(tools.wrap(bridge.wrap(connection, run), run), run),
+        run,
+      );
     },
 
     async status({ launch }): Promise<ProviderStatus> {

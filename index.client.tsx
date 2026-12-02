@@ -1,6 +1,7 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 
 import { ImageReadRow } from "./client/image-read-row";
+import { SubagentRunRow } from "./client/subagent-run-row";
 import {
   attachedImagePath,
   IMAGE_READ_KIND,
@@ -8,6 +9,12 @@ import {
   imageMimeType,
   imageReadDataSchema,
 } from "./shared/image-read";
+import {
+  subagentRunData,
+  subagentRunDataSchema,
+  SUBAGENT_KIND,
+  SUBAGENT_VERSION,
+} from "./shared/subagent-run";
 
 /**
  * Command Code's image read, drawn as the image. Paseo's `read` detail carries
@@ -39,8 +46,33 @@ export default function contribute(client: PluginClientContext): () => void {
     schema: imageReadDataSchema,
     Component: ImageReadRow,
   });
+
+  // A delegated agent's core card has no body and no way into the child, so it
+  // becomes a row that names the model and lists the child's tool calls.
+  const disposeSubagentTransformer = client.addTimelineTransformer({
+    id: "subagent-run",
+    query: { itemType: "tool_call" },
+    transform({ item }) {
+      const data = subagentRunData(item);
+      if (data === null) return undefined;
+      return {
+        items: [
+          { type: "plugin" as const, kind: SUBAGENT_KIND, version: SUBAGENT_VERSION, data },
+        ],
+      };
+    },
+  });
+  const disposeSubagentRenderer = client.addTimelineRenderer({
+    kind: SUBAGENT_KIND,
+    version: SUBAGENT_VERSION,
+    schema: subagentRunDataSchema,
+    Component: SubagentRunRow,
+  });
+
   return () => {
     disposeTransformer();
     disposeRenderer();
+    disposeSubagentTransformer();
+    disposeSubagentRenderer();
   };
 }
