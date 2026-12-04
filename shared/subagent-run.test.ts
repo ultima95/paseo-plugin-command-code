@@ -45,8 +45,12 @@ describe("subagentRunData", () => {
     expect(subagentRunData(row({ status: "completed" }))?.status).toBe("completed");
   });
 
+  it("keeps matching once Paseo fills the row's name from the ACP title", () => {
+    expect(subagentRunData(row({ name: "Agent: explore" }))?.callId).toBe("call-1");
+    expect(subagentRunData(row({ name: "task" }))?.callId).toBe("call-1");
+  });
+
   it("ignores rows that are not Command Code delegations", () => {
-    expect(subagentRunData(row({ name: "task" }))).toBeNull();
     expect(
       subagentRunData(row({ detail: { type: "read" } })),
     ).toBeNull();

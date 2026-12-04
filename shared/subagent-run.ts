@@ -64,14 +64,14 @@ export type SubAgentRowShape = {
 /**
  * The data for a `subagent-run` row, or `null` for any other timeline item.
  *
- * Command Code titles its delegation call `Agent`, and Paseo's own `sub_agent`
- * cards from other providers carry the same detail; requiring that title keeps
- * this from replacing a card whose model the plugin cannot resolve.
+ * The `sub_agent` detail is this bridge's own: Paseo's ACP row for the same
+ * call carries `unknown`, and the merge keeps the richer detail. The row's
+ * title cannot be matched on, because Paseo fills the name from the ACP title
+ * ("Agent: explore") after the bridge's own "Agent" row arrives.
  */
 export function subagentRunData(item: SubAgentRowShape): SubagentRunData | null {
   const detail = item.detail;
   if (!detail || detail.type !== "sub_agent") return null;
-  if (item.name !== "Agent") return null;
   const callId = item.callId ?? "";
   if (!callId) return null;
   const model = typeof item.metadata?.model === "string" ? item.metadata.model : undefined;
