@@ -78,6 +78,22 @@ const normalizeEditInputs: AcpTransformer = {
   },
 };
 
+/**
+ * Command Code titles a skill call "Activate skill" and carries the skill only
+ * in the input, so the collapsed row never says which skill ran. Put the name in
+ * the title the shim turns into the row's label.
+ */
+export const nameActivatedSkill: AcpTransformer = {
+  toolCall(toolCall: AcpToolCallSnapshot): AcpToolCallSnapshot {
+    const label = toolCall.name ?? toolCall.title;
+    if (label !== "Activate skill") return toolCall;
+    const skill = firstString(asRecord(toolCall.input)?.name);
+    if (!skill) return toolCall;
+    const named = `Activate skill: ${skill}`;
+    return { ...toolCall, title: named, ...(toolCall.name !== undefined ? { name: named } : {}) };
+  },
+};
+
 function asRecord(value: unknown): Record<string, unknown> | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   return value as Record<string, unknown>;
@@ -150,7 +166,7 @@ const acp = runAcpProvider({
   description: "Command Code's coding agent, driven over the Agent Client Protocol.",
   icon: "icon.svg",
   connector,
-  transformers: [normalizeFailedToolCalls, normalizeEditInputs],
+  transformers: [normalizeFailedToolCalls, normalizeEditInputs, nameActivatedSkill],
 });
 
 /**

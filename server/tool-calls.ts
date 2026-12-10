@@ -196,6 +196,16 @@ function buildDetail(state: ToolState): ProviderToolCallDetail | null {
     return { type: "plain_text", label: "Question", text };
   }
 
+  if (/^(skill|activate skill)$/i.test(label)) {
+    // The CLI reports a skill's result as a bare "Loaded"; the call's input is
+    // the only record of which skill ran and what it was handed.
+    const lines = [`Skill: ${firstString(input.name) ?? summary}`];
+    const skillArgs = firstString(input.arguments);
+    if (skillArgs) lines.push(`Arguments: ${skillArgs}`);
+    if (output && output !== "Loaded") lines.push("", output);
+    return { type: "plain_text", label: "Skill", text: lines.join("\n") };
+  }
+
   switch (label) {
     case "Read":
     case "List": {

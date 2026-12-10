@@ -32,7 +32,11 @@ const opened = {
   persistence: { version: 1, data: { sessionId: "native-session" } },
 } as ProviderEvent;
 
-function toolCall(toolCallId: string, rawInput: unknown): AcpStreamMessage {
+function toolCall(
+  toolCallId: string,
+  rawInput: unknown,
+  title = "Ask user question",
+): AcpStreamMessage {
   return {
     jsonrpc: "2.0",
     method: "session/update",
@@ -41,7 +45,7 @@ function toolCall(toolCallId: string, rawInput: unknown): AcpStreamMessage {
       update: {
         sessionUpdate: "tool_call",
         toolCallId,
-        title: "Ask user question",
+        title,
         status: "pending",
         rawInput,
       },
@@ -133,6 +137,39 @@ describe("ToolCallProjector questions", () => {
     expect(detail?.type).toBe("plain_text");
     expect(detail && "text" in detail ? detail.text : "").toBe(
       "Site nên chia trang theo hướng nào? → Studio nhiều trang",
+    );
+    void wrapped.close();
+  });
+});
+
+describe("ToolCallProjector skills", () => {
+  it("lists the skill and its arguments", () => {
+    const projector = new ToolCallProjector();
+    const { items, wrapped } = questionDetails(projector);
+
+    projector.observe(
+      toolCall("call-3", { name: "review", arguments: "123 --strict" }, "Skill: review 123 --strict"),
+    );
+    projector.observe(toolUpdate("call-3", "completed", "Loaded"));
+
+    expect(items.at(-1)?.detail).toEqual({
+      type: "plain_text",
+      label: "Skill",
+      text: "Skill: review\nArguments: 123 --strict",
+    });
+    void wrapped.close();
+  });
+
+  it("keeps a result that says more than Loaded", () => {
+    const projector = new ToolCallProjector();
+    const { items, wrapped } = questionDetails(projector);
+
+    projector.observe(toolCall("call-4", { name: "caveman" }, "Skill: caveman"));
+    projector.observe(toolUpdate("call-4", "completed", "Skill is unavailable"));
+
+    const detail = items.at(-1)?.detail;
+    expect(detail && "text" in detail ? detail.text : "").toBe(
+      "Skill: caveman\n\nSkill is unavailable",
     );
     void wrapped.close();
   });
