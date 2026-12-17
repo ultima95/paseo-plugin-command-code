@@ -142,6 +142,23 @@ describe("ToolCallProjector questions", () => {
   });
 });
 
+describe("ToolCallProjector reads", () => {
+  it("takes the first path from a multi-file read's paths array", () => {
+    const projector = new ToolCallProjector();
+    const { items, wrapped } = questionDetails(projector);
+
+    projector.observe(toolCall("read-1", { paths: ["/a.ts", "/b.ts"] }, "Read: "));
+    projector.observe(toolUpdate("read-1", "completed", "Read 2/2 files"));
+
+    expect(items.at(-1)?.detail).toEqual({
+      type: "read",
+      filePath: "/a.ts",
+      content: "Read 2/2 files",
+    });
+    void wrapped.close();
+  });
+});
+
 describe("ToolCallProjector skills", () => {
   it("lists the skill and its arguments", () => {
     const projector = new ToolCallProjector();

@@ -209,8 +209,7 @@ function buildDetail(state: ToolState): ProviderToolCallDetail | null {
   switch (label) {
     case "Read":
     case "List": {
-      const filePath =
-        firstString(input.file_path, input.path, input.include) ?? state.locations[0] ?? "";
+      const filePath = readToolPaths(input)[0] ?? state.locations[0] ?? "";
       if (!filePath && !output) return null;
       return {
         type: "read",
@@ -294,6 +293,25 @@ function firstString(...values: unknown[]): string | undefined {
     }
   }
   return undefined;
+}
+
+/**
+ * The paths a Read tool call names. The tool takes one path in `file_path` or
+ * several in `paths` (and older clients called that array `include`).
+ */
+export function readToolPaths(input: JsonRecord | null): string[] {
+  if (!input) return [];
+  for (const key of ["paths", "file_path", "filePath", "path", "include"]) {
+    const value = input[key];
+    if (typeof value === "string" && value.length > 0) return [value];
+    if (Array.isArray(value)) {
+      const paths = value.filter(
+        (entry): entry is string => typeof entry === "string" && entry.length > 0,
+      );
+      if (paths.length > 0) return paths;
+    }
+  }
+  return [];
 }
 
 function numberValue(value: unknown): number | undefined {

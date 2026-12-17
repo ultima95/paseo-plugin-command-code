@@ -21,7 +21,7 @@ import { QuestionBridge } from "./questions";
 import { SubagentBridge } from "./subagents";
 import { SubagentModels } from "./subagent-models";
 import { ensureModFile, type PromptChannel } from "./system-prompt-mod";
-import { ToolCallProjector } from "./tool-calls";
+import { ToolCallProjector, readToolPaths } from "./tool-calls";
 
 /**
  * Command Code ships its CLI as `cmd` everywhere except Windows, where `cmd` is
@@ -91,6 +91,32 @@ export const nameActivatedSkill: AcpTransformer = {
     if (!skill) return toolCall;
     const named = `Activate skill: ${skill}`;
     return { ...toolCall, title: named, ...(toolCall.name !== undefined ? { name: named } : {}) };
+  },
+};
+
+/**
+ * Command Code's Read tool takes several files in `paths`, but its ACP title
+ * only looks at the single-file `file_path` field, so it sends "Read: " with an
+ * empty path. Paseo's ACP shim also only reads the one-file keys when it builds
+ * the read row, falling back to that title as the file path. Name the paths and
+ * mirror the first one onto `filePath` so the row reads "Read <path>", not
+ * "Read Read:".
+ */
+export const nameReadToolCall: AcpTransformer = {
+  toolCall(toolCall: AcpToolCallSnapshot): AcpToolCallSnapshot {
+    const label = toolCall.name ?? toolCall.title;
+    if (!/^Read(?::|$)/.test(label)) return toolCall;
+    const input = asRecord(toolCall.input);
+    if (!input) return toolCall;
+    const paths = readToolPaths(input);
+    if (paths.length === 0) return toolCall;
+    const named = `Read: ${paths.join(", ")}`;
+    return {
+      ...toolCall,
+      title: named,
+      ...(toolCall.name !== undefined ? { name: named } : {}),
+      input: { ...input, filePath: paths[0] },
+    };
   },
 };
 
@@ -166,7 +192,12 @@ const acp = runAcpProvider({
   description: "Command Code's coding agent, driven over the Agent Client Protocol.",
   icon: "icon.svg",
   connector,
-  transformers: [normalizeFailedToolCalls, normalizeEditInputs, nameActivatedSkill],
+  transformers: [
+    normalizeFailedToolCalls,
+    normalizeEditInputs,
+    nameActivatedSkill,
+    nameReadToolCall,
+  ],
 });
 
 /**
